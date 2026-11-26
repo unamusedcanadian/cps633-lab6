@@ -112,6 +112,7 @@ int main(void) {
       }
 
       fclose(db);
+      db = nullptr;
 
       return 0;
 }
