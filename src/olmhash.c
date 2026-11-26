@@ -4,29 +4,34 @@
 #include <ctype.h>
 #include <fcntl.h>
 
+// Safe to change at any time
 #define MAX_ATTEMPTS 4
-#define UID_MIN 4 
+#define UID_MIN 4
+
+// Changing these will break the database
 #define UID_MAX 31
 #define PASS_LEN 12
-
-#define START(X) (in[X] & 0x80)
-#define MID(X) ((in[X] << 7) & 0x80)
-#define END(X) (((in[X] >> 1) & 0x7F) ^ (in[X] & 0x7F))
-
 const char* DATABASE = "target/olmdb";
 
-// Search db for uid equal to input.
-// When successful, db will be set to the beginning of the password.
-static char* read_db(FILE* db, const char* uid) {
-      rewind(db);
+/*
+* Search db for uid equal to input. If the uid is found,
+* the password will be read to a string, and the
+* file descriptor set to the start of the string in the
+* stream. If the uid is not found, nullptr will be returned
+* and the file descriptor will be set to the start.
+*
+* Calling function must free the result.
+*/
 
+static char* read_db(FILE* db, const char* uid) {
       char db_uid[UID_MAX + 1] = {0};
+
+      rewind(db);
 
       /*
       * Because of the way I have set up the database,
-      * I can guarantee that if a UID exists, so does
-      * the password. Therefore, I can skip the 
-      * password blocks when I go to the next UID.
+      * all UIDs and passwords take up set amounts of
+      * memory, making reading/skipping them trivial.
       */
 
       while (fread(db_uid, sizeof(char), UID_MAX, db) != 0) {
@@ -36,7 +41,7 @@ static char* read_db(FILE* db, const char* uid) {
                   continue;
             }
 
-            char* enc_pwd = (char*)calloc(PASS_LEN + 1, sizeof(char)); 
+            char* enc_pwd = (char*)calloc(PASS_LEN + 1, sizeof(char));
 
             if (nullptr == enc_pwd) {
                   fprintf(stderr, "ERROR: Cannot allocate memory.\n");
@@ -44,7 +49,7 @@ static char* read_db(FILE* db, const char* uid) {
             }
 
             if (fread(enc_pwd, sizeof(char), PASS_LEN, db) != 0) {
-                  // Set the file descriptor to be 
+                  // Set the file descriptor to be on the start of the password
                   fseek(db, -PASS_LEN, SEEK_CUR);
                   return enc_pwd;
             }
@@ -59,8 +64,14 @@ static char* read_db(FILE* db, const char* uid) {
       }
 
       // Lets us know that the user does not exist
+      rewind(db);
       return nullptr;
 }
+
+/*
+* Used to update the password. Assumes file descriptor is pointed
+* at the correct position in the stream.
+*/
 
 static void write_db(FILE* db, const char* pwd) {
       if (fwrite(pwd, sizeof(char), PASS_LEN, db) == 0) {
@@ -69,13 +80,18 @@ static void write_db(FILE* db, const char* pwd) {
       }
 }
 
+/*
+* Appends the new UID and password to the database.
+* Makes no assumptions about file descriptor position.
+*/
+
 static void append_db(FILE* db, const char* uid, const char* pwd) {
       char concat[UID_MAX + PASS_LEN + 1] = {0};
-      
-      memcpy(concat, uid, UID_MAX); 
-      memcpy(concat + UID_MAX, pwd, PASS_LEN);
 
       fseek(db, 0, SEEK_END);
+
+      memcpy(concat, uid, UID_MAX);
+      memcpy(concat + UID_MAX, pwd, PASS_LEN);
 
       if (fwrite(concat, sizeof(char), UID_MAX + PASS_LEN, db) == 0) {
             fprintf(stderr, "ERROR: Cannot write database at %s\n", DATABASE);
@@ -83,7 +99,15 @@ static void append_db(FILE* db, const char* uid, const char* pwd) {
       }
 }
 
+/*
+* Encrypts 4 characters of a string in-place.
+*/
+
 static void E(char* pwd) {
+#define START(X) (in[X] & 0x80)
+#define MID(X) ((in[X] << 7) & 0x80)
+#define END(X) (((in[X] >> 1) & 0x7F) ^ (in[X] & 0x7F))
+
       char in[4] = {0};
       memcpy(in, pwd, 4 * sizeof(char));
 
@@ -91,7 +115,17 @@ static void E(char* pwd) {
       pwd[1] = (START(1) ^ MID(0)) ^ END(1);
       pwd[2] = (START(2) ^ MID(1)) ^ END(2);
       pwd[3] = (START(3) ^ MID(2)) ^ END(3);
+
+#undef START
+#undef MID
+#undef END
 }
+
+/*
+* Capitalises all characters in the password,
+* then encrypts the whole thing. Assumes
+* password is valid.
+*/
 
 static void encrypt_pwd(char* pwd) {
       for (int i = 0; i < PASS_LEN; i++) {
@@ -111,15 +145,15 @@ static void encrypt_pwd(char* pwd) {
 }
 
 static int validate_uid(char* in) {
-      if (strlen(in) < UID_MIN) {
-            printf("UID must be at least 4 characters long.\n"); 
-            return 1;
-      }
-
       for (int i = 0; i < UID_MAX; i++) {
             if (in[i] == '\n') {
                   in[i] = '\0';
             }
+      }
+
+      if (strlen(in) < UID_MIN) {
+            printf("UID must be at least 4 characters long.\n");
+            return 1;
       }
 
       return 0;
@@ -132,7 +166,7 @@ static int validate_pwd(char* in) {
             }
             else if (!isalnum(in[i])
                         && (in[i] != '\0')) {
-                  printf("Password must only contain alphanumeric values.\nPlease try again: ");
+                  printf("Password must only contain alphanumeric values.\n");
                   return 1;
             }
       }
@@ -142,6 +176,7 @@ static int validate_pwd(char* in) {
 
 static void get_pwd(char* pwd) {
       do {
+            printf("Please enter your password: ");
             memset(pwd, 0, PASS_LEN + 1);
             fgets(pwd, PASS_LEN + 1, stdin);
       } while (validate_pwd(pwd));
@@ -155,10 +190,17 @@ static void login_user(FILE* db, const char* db_pwd) {
             encrypt_pwd(pwd);
 
             if (memcmp(pwd, db_pwd, PASS_LEN + 1) == 0) {
-                  printf("Login successful.\nPlease enter your new password: ");
+                  printf("Password change request accepted.\n");
 
                   get_pwd(pwd);
                   encrypt_pwd(pwd);
+
+                  /*
+                  * It is very important that the file descriptor "db" is set
+                  * to the correct position in the stream to write the password
+                  * to. Currently, read_db does this for us, but that setup
+                  * is fragile and can be broken during extension of the program.
+                  */
 
                   write_db(db, pwd);
 
@@ -166,7 +208,7 @@ static void login_user(FILE* db, const char* db_pwd) {
             }
 
             if (i + 1 < MAX_ATTEMPTS) {
-                  printf("Password incorrect.\nPlease try again: ");
+                  printf("Password incorrect.\n");
             }
       }
 
@@ -177,7 +219,7 @@ static void login_user(FILE* db, const char* db_pwd) {
 static void create_user(FILE* db, const char* uid) {
       char pwd[PASS_LEN + 1] = {0};
 
-      printf("User %s not found. Creating user...\nPlease enter a password: ", uid); 
+      printf("User %s not found. Creating user...\nPlease enter a password: ", uid);
 
       get_pwd(pwd);
       encrypt_pwd(pwd);
@@ -192,24 +234,27 @@ int main(void) {
       char* db_pwd = nullptr;
       char uid[UID_MAX + 1] = {0};
 
+      // For some reason, fopen doesn't have a mode that opens the file
+      // in read/write while also creating the file if it doesn't exist.
       int fd = open(DATABASE, O_RDWR | O_CREAT);
+
+      // Associate the fd with a stream
       if (nullptr == (db = fdopen(fd, "r+"))) {
             fprintf(stderr, "ERROR: Cannot read/create database at %s\n", DATABASE);
             return EXIT_FAILURE;
       }
 
-      printf("Please enter a UID: ");
 
       do {
+            printf("Please enter a UID: ");
             memset(uid, 0, UID_MAX + 1);
-            fgets(uid, UID_MAX + 1, stdin);  
+            fgets(uid, UID_MAX + 1, stdin);
       } while (validate_uid(uid));
 
       if (nullptr == (db_pwd = read_db(db, uid))) {
             create_user(db, uid);
       }
       else {
-            printf("Please enter the password for user %s: ", uid);
             login_user(db, db_pwd);
 
             free(db_pwd);
