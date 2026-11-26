@@ -65,7 +65,7 @@ char* read_db(FILE* db, const char* uid) {
 * Encrypts 4 characters of a string in-place.
 */
 
-static void E(char* pwd) {
+void E(char* pwd) {
 #define START(X) (in[X] & 0x80)
 #define MID(X) ((in[X] << 7) & 0x80)
 #define END(X) (((in[X] >> 1) & 0x7F) ^ (in[X] & 0x7F))

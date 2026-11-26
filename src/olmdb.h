@@ -26,6 +26,7 @@ char* read_db(FILE* db, const char* uid);
 * password is valid.
 */
 
+void E(char* pwd);
 void encrypt_pwd(char* pwd);
 
 /*
