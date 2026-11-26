@@ -9,6 +9,7 @@
 
 static char orig_str[10] = {'0', '0', '0', '0', ' ', '0', '0', '0', '0', '\n'};
 
+// Increment the former half of the string
 static int increment_str(int index) {
       const char elem = orig_str[index];
       
@@ -37,7 +38,7 @@ static int increment_str(int index) {
 
 int main() {
       FILE* table = nullptr;
-      char* enc_str = orig_str + 5;
+      char* enc_str = orig_str + 5; // Pointer to latter half of the string
 
       if (nullptr == (table = fopen(OUTPUT, "w"))) {
             fprintf(stderr, "ERROR: Could not write to file %s\n", OUTPUT);
@@ -45,13 +46,17 @@ int main() {
       }
 
       do {
+            // Copy the former half of the string to the latter half
             memmove(enc_str, orig_str, 4 * sizeof(char)); 
+
+            // Encryption is done in-place
             E(enc_str);
 
+            // Write the original string plus the in-place encrypted string to
+            // our output file
             fwrite(orig_str, sizeof(char), 10, table);
       } while (increment_str(3));
 
       fclose(table);
-
       return 0;
 }

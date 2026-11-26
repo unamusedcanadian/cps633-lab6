@@ -1,0 +1,36 @@
+DISCLAIMER: These programs were written and tested on the following hardware/software:
+OS: Arch Linux x86_64 
+Kernel: 6.18.60-1-lts 
+Shell: bash 5.3.20 
+CPU: AMD Ryzen 7 7735HS with Radeon Graphics (16) @ 3.201GHz 
+GPU: AMD ATI Radeon 680M 
+Memory: 9366MiB / 27102MiB 
+
+
+> make [PROGRAM]
+
+Compiles the chosen program, or all if left blank.
+PROGRAMs are: chal-resp, olmhash, pwd_cracker.
+You can also do "make clean" to wipe the target/ directory if you wish.
+
+
+> target/olmhash
+
+Creates, reads, and modifies target/olmdb. 
+This program is what allows you to create UID/password pairs. 
+Due to knowing the maximum UID/password length ahead of time, I was able to design the database such that each UID/password pair took up a constant amount of space. This made parsing it for data very convinient, although not too storage efficient.
+
+
+> target/chal-resp
+
+An emulation of the challenge-response model created by Microsoft. 
+Due to C's limited UTF-8 support, this program doesn't work if you are asked to input non-ASCII characters. 
+This wouldn't be too big of an issue except XORing a hash with a random 32 bit integer often puts the byte value >= 128, which is outside ASCII range. This also assumes the hash doesn't have a non-ASCII value in itself. 
+Due to these issues, I elected to just remove that part of interactivity and just print what the password would look like when XORed (printed in hexadecimal). 
+
+
+> target/pwd_cracker
+
+Creates and fills a file (target/rainbow_table.txt) with every possible password and its hash.
+The range of possible plaintext passwords is represented by the regular expression /[0-9A-Z]{4}/.
+Due to C's limited UTF-8 support, I decided to leave getting the plaintext password from a hash up to user choice- grep works fine for ASCII hashes, but I needed to use Neovim's text search feature to find the extended ASCII characters.
