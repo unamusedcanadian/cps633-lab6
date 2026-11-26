@@ -1,6 +1,5 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdint.h>
 #include <string.h>
 #include <ctype.h>
 #include <fcntl.h>
@@ -16,8 +15,11 @@
 
 const char* DATABASE = "target/olmdb";
 
-// Search DB for uid equal to input.
+// Search db for uid equal to input.
+// When successful, db will be set to the beginning of the password.
 static char* read_db(FILE* db, const char* uid) {
+      rewind(db);
+
       char db_uid[UID_MAX + 1] = {0};
 
       /*
@@ -42,6 +44,8 @@ static char* read_db(FILE* db, const char* uid) {
             }
 
             if (fread(enc_pwd, sizeof(char), PASS_LEN, db) != 0) {
+                  // Set the file descriptor to be 
+                  fseek(db, -PASS_LEN, SEEK_CUR);
                   return enc_pwd;
             }
 
@@ -58,16 +62,20 @@ static char* read_db(FILE* db, const char* uid) {
       return nullptr;
 }
 
-static void write_db(FILE* db, const char* uid, const char* pwd) {
+static void write_db(FILE* db, const char* pwd) {
+      if (fwrite(pwd, sizeof(char), PASS_LEN, db) == 0) {
+            fprintf(stderr, "ERROR: Cannot write database at %s\n", DATABASE);
+            exit(EXIT_FAILURE);
+      }
+}
+
+static void append_db(FILE* db, const char* uid, const char* pwd) {
       char concat[UID_MAX + PASS_LEN + 1] = {0};
       
       memcpy(concat, uid, UID_MAX); 
       memcpy(concat + UID_MAX, pwd, PASS_LEN);
 
-      /*
-      * We don't need to reposition the stream because of
-      * the fact we opened the file in append mode.
-      */
+      fseek(db, 0, SEEK_END);
 
       if (fwrite(concat, sizeof(char), UID_MAX + PASS_LEN, db) == 0) {
             fprintf(stderr, "ERROR: Cannot write database at %s\n", DATABASE);
@@ -139,7 +147,7 @@ static void get_pwd(char* pwd) {
       } while (validate_pwd(pwd));
 }
 
-static void login_user(const char* db_pwd) {
+static void login_user(FILE* db, const char* db_pwd) {
       char pwd[PASS_LEN + 1] = {0};
 
       for (int i = 0; i < MAX_ATTEMPTS; i++) {
@@ -147,7 +155,13 @@ static void login_user(const char* db_pwd) {
             encrypt_pwd(pwd);
 
             if (memcmp(pwd, db_pwd, PASS_LEN + 1) == 0) {
-                  printf("Login successful.\n");
+                  printf("Login successful.\nPlease enter your new password: ");
+
+                  get_pwd(pwd);
+                  encrypt_pwd(pwd);
+
+                  write_db(db, pwd);
+
                   return;
             }
 
@@ -168,7 +182,7 @@ static void create_user(FILE* db, const char* uid) {
       get_pwd(pwd);
       encrypt_pwd(pwd);
 
-      write_db(db, uid, pwd);
+      append_db(db, uid, pwd);
 
       printf("User %s created. Please restart to log in.\n", uid);
 }
@@ -178,24 +192,11 @@ int main(void) {
       char* db_pwd = nullptr;
       char uid[UID_MAX + 1] = {0};
 
-      int fd = open("target/testdb", O_RDWR | O_CREAT);
-      FILE* neo_db = fdopen(fd, "r+");
-
-      if (nullptr == (db = fopen(DATABASE, "a+"))) {
+      int fd = open(DATABASE, O_RDWR | O_CREAT);
+      if (nullptr == (db = fdopen(fd, "r+"))) {
             fprintf(stderr, "ERROR: Cannot read/create database at %s\n", DATABASE);
             return EXIT_FAILURE;
       }
-
-      /*
-      * On glibc, "a+" opens the stream at the start of file.
-      * If we compile without glibc, we cannot guarantee the
-      * stream will be at the start of the file without this.
-      * see man page fopen(3) for more details.
-      */
-
-#ifndef  __GLIBC__
-      rewind(db);
-#endif
 
       printf("Please enter a UID: ");
 
@@ -209,8 +210,10 @@ int main(void) {
       }
       else {
             printf("Please enter the password for user %s: ", uid);
-            login_user(db_pwd);
+            login_user(db, db_pwd);
+
             free(db_pwd);
+            db_pwd = nullptr;
       }
 
       fclose(db);
